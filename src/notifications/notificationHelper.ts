@@ -1,5 +1,11 @@
 import * as Notifications from 'expo-notifications';
-import { getMessaging, getToken, onMessage } from '@react-native-firebase/messaging';
+import {
+  getInitialNotification,
+  getMessaging,
+  getToken,
+  onMessage,
+  onNotificationOpenedApp,
+} from '@react-native-firebase/messaging';
 import { Platform } from 'react-native';
 
 // Show notifications as a banner even when the app is open.
@@ -38,22 +44,13 @@ export async function requestNotificationPermission(): Promise<PermissionResult>
   return { granted: result.granted, canAskAgain: result.canAskAgain };
 }
 
-/**
- * Returns this device's FCM token. Paste it into the Firebase console
- * ("Send test message") to send a notification to this device.
- * Call it after notification permission is granted.
- */
+/** Returns this device's FCM token, used to send test messages from the Firebase console. */
 export async function getFcmToken(): Promise<string> {
   const token = await getToken(getMessaging());
-  console.log('FCM token:', token);
   return token;
 }
 
-/**
- * FCM doesn't show a notification while the app is open,
- * so show it ourselves as a local notification.
- * Returns a function that stops listening.
- */
+/** Handles FCM messages that arrive while the app is open. Returns a function that stops listening. */
 export function listenForForegroundMessages(): () => void {
   return onMessage(getMessaging(), async remoteMessage => {
     console.log('Foreground message:', remoteMessage);
@@ -71,4 +68,42 @@ export function listenForForegroundMessages(): () => void {
       });
     }
   });
+}
+
+/** FCM notifications also reach expo-notifications as type "push", without their title and body. */
+function isFcmNotification(response: Notifications.NotificationResponse) {
+  const trigger = response.notification.request.trigger;
+  return !!trigger && 'type' in trigger && trigger.type === 'push';
+}
+
+/**
+ * Listens for notification taps in all three app states.
+ * Every tap is logged once as "[Notification tap] <MODE>" with its title, body and data.
+ * Returns a function that stops listening.
+ */
+export function listenForNotificationTaps(): () => void {
+  const messaging = getMessaging();
+
+  // 1. KILLED: an FCM notification launched the app.
+  getInitialNotification(messaging).then(message => {
+    if (message) {
+      console.log('[Notification tap] KILLED', message.notification, message.data);
+    }
+  });
+
+  // 2. BACKGROUND: an FCM notification brought the app back.
+  const stopBackground = onNotificationOpenedApp(messaging, message => {
+    console.log('[Notification tap] BACKGROUND', message);
+  });
+
+  // 3. FOREGROUND: the local notification shown while the app is open was tapped.
+  const foregroundSubscription = Notifications.addNotificationResponseReceivedListener(response => {
+    if (isFcmNotification(response)) return; // already handled by 1 or 2
+    console.log('[Notification tap] FOREGROUND', response.notification.request.content);
+  });
+
+  return () => {
+    stopBackground();
+    foregroundSubscription.remove();
+  };
 }

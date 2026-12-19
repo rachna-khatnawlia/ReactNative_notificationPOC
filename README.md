@@ -159,64 +159,40 @@ All the notification code is in [src/notifications/notificationHelper.ts](src/no
 
 `App.tsx` calls it when the app starts and shows **Granted** or **Not granted**. If permission is denied, it shows **Ask again** or **Open settings**.
 
-### 14. FCM token code
+### 14. FCM token
 
-`getFcmToken()`, in the same file, calls `getToken(getMessaging())` and logs the token.
+`getFcmToken()` in `notificationHelper.ts` gets the device's FCM token. `App.tsx` shows it on screen after permission is granted. Long-press the token to copy it.
 
-`App.tsx` calls it after permission is granted and shows the token on screen. You can select and copy it there, or copy it from the Metro terminal (`FCM token: ...`).
+The iOS simulator can't get a token. Use a physical iPhone, with an APNs key uploaded in Firebase under **Project settings → Cloud Messaging**.
 
 ### 15. Send a test notification
 
-1. In the Firebase console, open **Messaging** and create a new notification campaign.
+1. In the Firebase console, open **Messaging** and create a new campaign.
 2. Enter a title and text, then click **Send test message**.
-3. Paste the FCM token, add it, and click **Test**.
+3. Paste the FCM token and click **Test**.
 
-If the app is in the background or closed, Android shows the notification itself.
+### 16. Receiving notifications
 
-If the app is open, FCM doesn't show anything. `listenForForegroundMessages()` in `notificationHelper.ts` uses `onMessage` to catch the message and show it as a local notification with `expo-notifications`. `App.tsx` starts this listener when the app opens.
-
-### 16. How notifications show while the app is open
-
-Two pieces of code in `notificationHelper.ts` work together:
-
-- **`Notifications.setNotificationHandler(...)`** decides how a notification is shown while the app is open, for example as a banner with sound. It doesn't create a notification. It only applies to notifications that go through `expo-notifications`.
-- **`onMessage` with `scheduleNotificationAsync`** creates the notification. On Android, a message that arrives while the app is open goes only to `onMessage`. Android doesn't show it, and `expo-notifications` never sees it, so the app creates a local notification from it. The handler then lets that local notification appear.
-
-| Platform, app open | `setNotificationHandler` | `scheduleNotificationAsync` in `onMessage` |
+| App state | What happens | Code |
 |---|---|---|
-| Android | Needed, so the local notification can show | Needed, to create the notification |
-| iOS | Needed. It shows the FCM notification | Not needed. It would likely show a second copy |
+| Open | FCM shows nothing, so the app shows a local banner (Android only, because iOS shows it already) | `listenForForegroundMessages()` with `setNotificationHandler` |
+| Background or killed | The system shows the notification | `setBackgroundMessageHandler` in `index.ts` receives the data |
 
-On iOS, `expo-notifications` already handles incoming notifications, so the handler alone shows them. To avoid a duplicate on iOS, create the local notification only on Android:
+`setBackgroundMessageHandler` must be in `index.ts`, before `registerRootComponent`.
 
-```ts
-if (Platform.OS === 'android') {
-  await Notifications.scheduleNotificationAsync({ ... });
-}
-```
+### 17. Notification taps
 
-When the app is in the background or closed, neither piece runs. Android and iOS show the notification themselves.
+`listenForNotificationTaps()` logs every tap. Filter the Metro logs by `[Notification tap]` to see them.
 
-**Note for iOS:** the iOS simulator can't get an FCM token. It reports `messaging/unregistered`. To test on iOS you need:
+| App state when tapped | Event |
+|---|---|
+| Killed | `getInitialNotification` |
+| Background | `onNotificationOpenedApp` |
+| Open | `addNotificationResponseReceivedListener` |
 
-- a physical iPhone
-- a paid Apple Developer account
-- an APNs key (`.p8`), uploaded in Firebase under **Project settings → Cloud Messaging**
+On Android, a force-stopped app gets no notifications until it's opened again. Swiping the app away is fine.
 
 ## Notes
 
-### Why not Notifee?
-
-Notifee (`@notifee/react-native`) adds detailed Android notifications: progress bars, chat styles, call screens and persistent notifications. Its GitHub repo (`invertase/notifee`) is archived, and its last release (v9.1.8) was in December 2024. It isn't confirmed to work with React Native 0.88 or the New Architecture, so this project uses `expo-notifications`.
-
-### Alternative: Expo push service only
-
-Instead of React Native Firebase, you can use only `expo-notifications`:
-
-1. Install `expo-notifications` and `expo-constants`, and add the `expo-notifications` plugin.
-2. Run `npx eas-cli@latest init` to get an EAS `projectId`.
-3. Get a token with `Notifications.getExpoPushTokenAsync({ projectId })`. It looks like `ExponentPushToken[...]`.
-4. Upload the FCM V1 key (Android) and let EAS set up the APNs key (iOS) with `eas credentials`.
-5. Send a test from https://expo.dev/notifications.
-
-This gives one token format for both platforms, but you send through Expo's service instead of the Firebase console.
+- **Notifee** isn't used because its repo is archived. Its last release was in December 2024.
+- **Expo push service** is an alternative to Firebase messaging. It uses `getExpoPushTokenAsync()`, and you send tests from https://expo.dev/notifications.

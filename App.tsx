@@ -5,6 +5,7 @@ import {
   PermissionResult,
   getFcmToken,
   listenForForegroundMessages,
+  listenForNotificationTaps,
   requestNotificationPermission,
 } from "./src/notifications/notificationHelper";
 
@@ -25,7 +26,12 @@ export default function App() {
 
   useEffect(() => {
     askPermission();
-    return listenForForegroundMessages();
+    const stopForeground = listenForForegroundMessages();
+    const stopTaps = listenForNotificationTaps();
+    return () => {
+      stopForeground();
+      stopTaps();
+    };
   }, []);
 
   return (
@@ -50,7 +56,7 @@ export default function App() {
           />
         ))}
 
-      {permission?.granted && fcmToken?.length && (
+      {fcmToken && (
         <>
           <Text style={styles.title}>FCM token</Text>
           <Text selectable style={styles.token}>
